@@ -187,9 +187,9 @@ function TableView({ pageId, properties, rows }: { pageId: string; properties: D
       <table className="w-full border-collapse text-sm" style={{ minWidth: 480 }}>
         <thead>
           <tr className="border-b border-line">
-            <th className="text-left border-r border-line w-[260px]"><span className="text-subtle text-[13px] font-medium px-2">Name</span></th>
+            <th className="text-left border-r border-line" style={{ width: 260, minWidth: 260 }}><span className="text-subtle text-[13px] font-medium px-2">Name</span></th>
             {properties.map((p) => (
-              <th key={p.id} className="text-left border-r border-line min-w-[150px]"><PropertyHeader property={p} /></th>
+              <th key={p.id} className="text-left border-r border-line" style={{ width: 170, minWidth: 150 }}><PropertyHeader property={p} /></th>
             ))}
             <th className="w-10"><AddPropertyButton pageId={pageId} /></th>
           </tr>
@@ -200,9 +200,9 @@ function TableView({ pageId, properties, rows }: { pageId: string; properties: D
           ) : (
             rows.map((row) => (
               <tr key={row.id} className="border-b border-line group/row hover:bg-sidebar/60">
-                <td className="border-r border-line relative">
+                <td className="border-r border-line relative" style={{ width: 260, minWidth: 260 }}>
                   <div className="flex items-center">
-                    <div className="flex-1"><RowTitle row={row} /></div>
+                    <div className="flex-1 min-w-0"><RowTitle row={row} /></div>
                     <button className="opacity-0 group-hover/row:opacity-100 text-xs text-subtle hover:bg-hover rounded px-1.5 py-0.5 mr-1" onClick={() => navigate(`/page/${row.id}`)}>Open</button>
                     <button className="opacity-0 group-hover/row:opacity-100 text-[#e03e3e] hover:bg-[#fdebec] rounded p-1 mr-1" onClick={() => deletePagePermanently(row.id)}><Trash size={13} /></button>
                   </div>
@@ -242,6 +242,7 @@ function ListView({ properties, rows }: { properties: DbPropertyDTO[]; rows: Pag
 
 function InlineValue({ row, property }: { row: PageDTO; property: DbPropertyDTO }) {
   const value = useStore((s) => s.rowValues[row.id]?.[property.id]);
+  const members = useStore((s) => s.members);
   if (value == null || value === "" || (Array.isArray(value) && value.length === 0)) return null;
   if (property.type === "select") {
     const opt = property.options.find((o) => o.id === value);
@@ -250,7 +251,19 @@ function InlineValue({ row, property }: { row: PageDTO; property: DbPropertyDTO 
   if (property.type === "multi_select" && Array.isArray(value)) {
     return <>{value.map((id) => { const o = property.options.find((x) => x.id === id); return o ? <span key={id} className="text-xs px-2 py-0.5 rounded" style={pillStyle(o.color)}>{o.name}</span> : null; })}</>;
   }
-  if (property.type === "checkbox") return <span className="text-xs text-subtle">{value ? "✓" : ""}</span>;
+  if (property.type === "checkbox") return value ? <span className="text-xs text-subtle">✓ Done</span> : null;
+  if (property.type === "person") {
+    const m = members.find((x) => x.id === value);
+    if (!m) return null;
+    return (
+      <span className="text-xs text-subtle inline-flex items-center gap-1">
+        <span className="w-4 h-4 rounded-full grid place-items-center text-[9px] text-white font-semibold" style={{ backgroundColor: m.color }}>{m.name.slice(0, 1).toUpperCase()}</span>
+        {m.name}
+      </span>
+    );
+  }
+  if (property.type === "date") return <span className="text-xs text-subtle">{String(value)}</span>;
+  if (property.type === "number") return <span className="text-xs text-subtle tabular-nums">{String(value)}</span>;
   return <span className="text-xs text-subtle">{String(value)}</span>;
 }
 
