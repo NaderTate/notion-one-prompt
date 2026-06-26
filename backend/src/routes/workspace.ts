@@ -72,6 +72,59 @@ workspaceRouter.get("/bootstrap", authMiddleware, async (req: AuthedRequest, res
   });
 });
 
+// Quick-find search across page titles and block text (R11).
+workspaceRouter.get("/search", authMiddleware, async (req: AuthedRequest, res) => {
+  const userId = req.userId!;
+  const q = String(req.query.q ?? "").trim().toLowerCase();
+  const workspaceId = await primaryWorkspaceId(userId);
+  if (!workspaceId) return res.json({ results: [] });
+  if (!q) return res.json({ results: [] });
+
+  const pages = await prisma.page.findMany({
+    where: { workspaceId, trashedAt: null, kind: { not: "row" } },
+    orderBy: { updatedAt: "desc" },
+  });
+  const rowPages = await prisma.page.findMany({
+    where: { workspaceId, trashedAt: null, kind: "row" },
+    orderBy: { updatedAt: "desc" },
+  });
+  const allPages = [...pages, ...rowPages];
+  const pageById = new Map(allPages.map((p) => [p.id, p]));
+
+  const results: { pageId: string; title: string; icon: string | null; snippet: string }[] = [];
+  const seen = new Set<string>();
+
+  // Title matches first.
+  for (const p of allPages) {
+    if ((p.title || "").toLowerCase().includes(q)) {
+      results.push({ pageId: p.id, title: p.title || "Untitled", icon: p.icon, snippet: "" });
+      seen.add(p.id);
+    }
+  }
+
+  // Block text matches.
+  const blocks = await prisma.block.findMany({
+    where: { page: { workspaceId, trashedAt: null } },
+    take: 5000,
+  });
+  for (const b of blocks) {
+    if (seen.has(b.pageId)) continue;
+    const leaves = (b.content as unknown as { text: string }[]) ?? [];
+    const text = Array.isArray(leaves) ? leaves.map((l) => l.text ?? "").join("") : "";
+    if (text.toLowerCase().includes(q)) {
+      const p = pageById.get(b.pageId);
+      if (!p) continue;
+      const idx = text.toLowerCase().indexOf(q);
+      const snippet = text.slice(Math.max(0, idx - 20), idx + 40);
+      results.push({ pageId: b.pageId, title: p.title || "Untitled", icon: p.icon, snippet });
+      seen.add(b.pageId);
+    }
+    if (results.length >= 30) break;
+  }
+
+  res.json({ results: results.slice(0, 30) });
+});
+
 // Invite a person by email.
 workspaceRouter.post("/invite", authMiddleware, async (req: AuthedRequest, res) => {
   const userId = req.userId!;

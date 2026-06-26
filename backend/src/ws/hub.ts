@@ -49,23 +49,15 @@ export function broadcastToUser(userId: string, op: Op): void {
   }
 }
 
-/** Compute and broadcast the distinct viewers of a page to the workspace. */
+/** Broadcast the viewers of a page (one entry per open window) to the workspace. */
 function broadcastPresence(workspaceId: string, pageId: string): void {
-  const byUser = new Map<string, { userId: string; name: string; color: string }>();
+  const members: { userId: string; name: string; color: string }[] = [];
   for (const conn of conns.values()) {
     if (conn.workspaceId === workspaceId && conn.pageId === pageId) {
-      byUser.set(conn.userId, {
-        userId: conn.userId,
-        name: conn.name,
-        color: conn.color,
-      });
+      members.push({ userId: conn.userId, name: conn.name, color: conn.color });
     }
   }
-  const msg: ServerMessage = {
-    type: "presence",
-    pageId,
-    members: [...byUser.values()],
-  };
+  const msg: ServerMessage = { type: "presence", pageId, members };
   const data = JSON.stringify(msg);
   for (const conn of conns.values()) {
     if (conn.workspaceId === workspaceId && conn.ws.readyState === WebSocket.OPEN) {
@@ -102,7 +94,7 @@ function handleMessage(conn: Conn, raw: string): void {
 export function attachWebSocket(server: Server): void {
   const wss = new WebSocketServer({ server, path: "/ws" });
 
-  wss.on("connection", async (ws, req) => {
+  wss.on("connection", (ws, req) => {
     // Authenticate via token in the query string. Reject otherwise (4401).
     const url = new URL(req.url || "", "http://localhost");
     const token = url.searchParams.get("token") || "";
@@ -111,38 +103,43 @@ export function attachWebSocket(server: Server): void {
       ws.close(4401, "Unauthorized");
       return;
     }
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.userId },
-      select: { id: true, name: true, color: true },
+
+    // Attach listeners SYNCHRONOUSLY so the client's first messages (sent
+    // immediately on open) are never dropped during the async auth lookup.
+    let conn: Conn | null = null;
+    const queue: string[] = [];
+
+    ws.on("message", (data) => {
+      const raw = data.toString();
+      if (conn) handleMessage(conn, raw);
+      else queue.push(raw); // buffer until authenticated
     });
-    if (!user) {
-      ws.close(4401, "Unauthorized");
-      return;
-    }
-
-    const conn: Conn = {
-      id: nextConnId++,
-      ws,
-      userId: user.id,
-      name: user.name,
-      color: user.color,
-      workspaceId: null,
-      pageId: null,
-    };
-    conns.set(conn.id, conn);
-    send(conn, { type: "hello", userId: user.id });
-
-    ws.on("message", (data) => handleMessage(conn, data.toString()));
 
     ws.on("close", () => {
-      conns.delete(conn.id);
-      if (conn.workspaceId && conn.pageId) {
-        broadcastPresence(conn.workspaceId, conn.pageId);
+      if (conn) {
+        conns.delete(conn.id);
+        if (conn.workspaceId && conn.pageId) broadcastPresence(conn.workspaceId, conn.pageId);
       }
     });
 
     ws.on("error", () => {
       // swallow; close handler cleans up
     });
+
+    prisma.user
+      .findUnique({ where: { id: decoded.userId }, select: { id: true, name: true, color: true } })
+      .then((user) => {
+        if (!user) {
+          ws.close(4401, "Unauthorized");
+          return;
+        }
+        conn = { id: nextConnId++, ws, userId: user.id, name: user.name, color: user.color, workspaceId: null, pageId: null };
+        conns.set(conn.id, conn);
+        send(conn, { type: "hello", userId: user.id });
+        // Flush any messages buffered during authentication.
+        for (const raw of queue) handleMessage(conn, raw);
+        queue.length = 0;
+      })
+      .catch(() => ws.close(4401, "Unauthorized"));
   });
 }
