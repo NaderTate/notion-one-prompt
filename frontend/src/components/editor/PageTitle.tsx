@@ -23,6 +23,17 @@ export function PageTitle({
     const el = ref.current!;
     el.textContent = title;
     lastRef.current = title;
+    // Auto-focus the title of a brand-new (empty) page so typing lands here and
+    // focus leaves the sidebar "+" button (prevents accidental page creation).
+    if (!title) {
+      el.focus();
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      range.collapse(false);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageId]);
 

@@ -676,8 +676,15 @@ export const useStore = create<StoreState>((set, get) => {
         props: patch.props ?? prev.props,
       };
       set((s) => ({ open: { ...s.open, blocks: { ...s.open.blocks, [id]: next } } }));
+      // PATCH only the fields explicitly changed, so e.g. a debounced content
+      // save never resets the block's type/props (which a transient broadcast
+      // echo may have momentarily clobbered locally).
+      const body: Partial<BlockDTO> = {};
+      if (patch.content !== undefined) body.content = patch.content;
+      if (patch.type !== undefined) body.type = patch.type;
+      if (patch.props !== undefined) body.props = patch.props;
       void withRollback(
-        async () => { await pendingCreates.get(id); return api.updateBlock(id, { content: next.content, type: next.type, props: next.props }); },
+        async () => { await pendingCreates.get(id); return api.updateBlock(id, body); },
         () => set((s) => ({ open: { ...s.open, blocks: { ...s.open.blocks, [id]: prev } } })),
         "Could not save",
       );

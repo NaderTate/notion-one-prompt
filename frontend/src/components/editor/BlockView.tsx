@@ -100,73 +100,67 @@ export function BlockView({
     },
   };
 
-  const editable = (extra?: string) => (
-    <EditableBlock block={block} placeholder={PLACEHOLDERS[block.type]} className={extra} callbacks={callbacks} />
-  );
-
   function content() {
+    // Non-text blocks use their own components.
+    if (block.type === "divider") return <div className="py-2.5"><hr className="border-line" /></div>;
+    if (block.type === "code") return <CodeBlock block={block} />;
+    if (block.type === "image") return <ImageBlock block={block} setProps={api.setProps} />;
+
+    // All text block types share ONE structure: <wrapper> <deco?/> <EditableBlock/> </wrapper>
+    // so React preserves the EditableBlock instance across type changes (markdown
+    // shortcuts / turn-into keep focus and never drop the caret).
+    let wrapperClass = "flex gap-2";
+    let textClass = "leading-6";
+    let deco: React.ReactNode = null;
     switch (block.type) {
-      case "heading1": return editable("text-[1.875rem] font-bold leading-tight py-0.5");
-      case "heading2": return editable("text-2xl font-semibold leading-tight py-0.5");
-      case "heading3": return editable("text-xl font-semibold leading-snug py-0.5");
+      case "heading1": wrapperClass = "flex"; textClass = "text-[1.875rem] font-bold leading-tight py-0.5"; break;
+      case "heading2": wrapperClass = "flex"; textClass = "text-2xl font-semibold leading-tight py-0.5"; break;
+      case "heading3": wrapperClass = "flex"; textClass = "text-xl font-semibold leading-snug py-0.5"; break;
       case "bulleted_list":
-        return (
-          <div className="flex gap-2">
-            <span className="select-none mt-[3px] text-ink leading-6">•</span>
-            <div className="flex-1">{editable("leading-6")}</div>
-          </div>
-        );
+        deco = <span className="select-none mt-[3px] text-ink leading-6 w-4 text-center shrink-0">•</span>;
+        break;
       case "numbered_list":
-        return (
-          <div className="flex gap-2">
-            <span className="select-none mt-[1px] text-ink leading-6 tabular-nums min-w-[18px]">{listIndex ?? 1}.</span>
-            <div className="flex-1">{editable("leading-6")}</div>
-          </div>
-        );
+        deco = <span className="select-none mt-[1px] text-ink leading-6 tabular-nums min-w-[20px] text-right shrink-0">{listIndex ?? 1}.</span>;
+        break;
       case "todo":
-        return (
-          <div className="flex gap-2 items-start">
-            <input
-              type="checkbox"
-              checked={!!block.props.checked}
-              onChange={(e) => api.setProps({ ...block.props, checked: e.target.checked })}
-              className="mt-[5px] cursor-pointer accent-accent"
-            />
-            <div className={`flex-1 ${block.props.checked ? "line-through text-faint" : ""}`}>{editable("leading-6")}</div>
-          </div>
+        deco = (
+          <input
+            type="checkbox"
+            checked={!!block.props.checked}
+            onChange={(e) => api.setProps({ ...block.props, checked: e.target.checked })}
+            className="mt-[5px] cursor-pointer accent-accent shrink-0"
+          />
         );
+        textClass = block.props.checked ? "leading-6 line-through text-faint" : "leading-6";
+        break;
       case "toggle":
-        return (
-          <div className="flex gap-1.5 items-start">
-            <button
-              className="mt-[3px] text-faint hover:bg-hover rounded w-4 h-4 grid place-items-center shrink-0"
-              onClick={() => api.setProps({ ...block.props, collapsed: !block.props.collapsed })}
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" className={`transition-transform ${block.props.collapsed ? "" : "rotate-90"}`}><path d="M8 5l8 7-8 7z" /></svg>
-            </button>
-            <div className="flex-1">{editable("leading-6")}</div>
-          </div>
+        deco = (
+          <button
+            className="mt-[3px] text-faint hover:bg-hover rounded w-4 h-4 grid place-items-center shrink-0"
+            onClick={() => api.setProps({ ...block.props, collapsed: !block.props.collapsed })}
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" className={`transition-transform ${block.props.collapsed ? "" : "rotate-90"}`}><path d="M8 5l8 7-8 7z" /></svg>
+          </button>
         );
+        break;
       case "quote":
-        return <div className="border-l-[3px] border-ink pl-3.5">{editable("leading-6")}</div>;
+        wrapperClass = "flex border-l-[3px] border-ink pl-3.5";
+        break;
       case "callout":
-        return (
-          <div className="flex gap-2.5 bg-sidebar rounded-md px-3.5 py-3">
-            <button className="text-lg leading-6 hover:bg-hover rounded shrink-0" onClick={(e) => setEmoji({ x: e.clientX, y: e.clientY })}>
-              {block.props.emoji || "💡"}
-            </button>
-            <div className="flex-1">{editable("leading-6")}</div>
-          </div>
+        wrapperClass = "flex gap-2.5 bg-sidebar rounded-md px-3.5 py-3";
+        deco = (
+          <button className="text-lg leading-6 hover:bg-hover rounded shrink-0 self-start" onClick={(e) => setEmoji({ x: e.clientX, y: e.clientY })}>
+            {block.props.emoji || "💡"}
+          </button>
         );
-      case "divider":
-        return <div className="py-2.5"><hr className="border-line" /></div>;
-      case "code":
-        return <CodeBlock block={block} />;
-      case "image":
-        return <ImageBlock block={block} setProps={api.setProps} />;
-      default:
-        return editable("leading-6");
+        break;
     }
+    return (
+      <div className={wrapperClass}>
+        {deco}
+        <EditableBlock block={block} placeholder={PLACEHOLDERS[block.type]} className={`flex-1 min-w-0 ${textClass}`} callbacks={callbacks} />
+      </div>
+    );
   }
 
   return (
