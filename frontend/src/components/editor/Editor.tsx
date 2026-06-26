@@ -250,11 +250,13 @@ function EditorInner({ pageId }: { pageId: string }) {
       },
       onDrop: (e: React.DragEvent) => {
         e.preventDefault();
+        // Capture drag info BEFORE clearing it.
         const dragId = dragState.id;
+        const dragType = dragState.type;
         const zone = blockDrop?.zone ?? "after";
         setBlockDrop(null);
         clearDrag();
-        if (dragState.type !== "block" || !dragId || dragId === target.id) return;
+        if (dragType !== "block" || !dragId || dragId === target.id) return;
         const sibs = siblingsOf(target.parentId).filter((b) => b.id !== dragId);
         const idx = sibs.findIndex((b) => b.id === target.id);
         let position: number;

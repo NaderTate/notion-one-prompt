@@ -728,7 +728,7 @@ export const useStore = create<StoreState>((set, get) => {
       const next: BlockDTO = {
         ...prev,
         pageId: opts.pageId ?? prev.pageId,
-        parentId: opts.parentId ?? prev.parentId,
+        parentId: "parentId" in opts ? (opts.parentId ?? null) : prev.parentId,
         position: opts.position,
       };
       // If moving to another page, drop it from the open page's blocks.

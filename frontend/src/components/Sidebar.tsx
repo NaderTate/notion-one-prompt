@@ -7,6 +7,7 @@ import { useUI } from "../store/ui.ts";
 import { PageMenu } from "./PageMenu.tsx";
 import { Popover } from "./ui/Popover.tsx";
 import { ChevronRight, Plus, Dots, Search, Star, Trash as TrashIcon, FileIcon, DatabaseIcon } from "./ui/icons.tsx";
+import { dragState, clearDrag } from "../lib/dragState.ts";
 import type { PageDTO } from "../lib/types.ts";
 
 type Zone = "before" | "after" | "inside";
@@ -18,6 +19,8 @@ export function Sidebar() {
   const favorites = useStore((s) => s.favorites);
   const createPage = useStore((s) => s.createPage);
   const movePage = useStore((s) => s.movePage);
+  const moveBlock = useStore((s) => s.moveBlock);
+  const toast = useStore((s) => s.toast);
   const logout = useStore((s) => s.logout);
   const openTrash = useUI((s) => s.openTrash);
   const openQuickFind = useUI((s) => s.openQuickFind);
@@ -105,6 +108,15 @@ export function Sidebar() {
     movePage(dragId, parentId, position);
   }
 
+  // A block dragged from the editor dropped onto a page = move it to that page (R6).
+  function onBlockDrop(pageId: string) {
+    if (dragState.type === "block" && dragState.id) {
+      moveBlock(dragState.id, { pageId, parentId: null, position: Date.now() });
+      toast("Block moved");
+    }
+    clearDrag();
+  }
+
   async function newTopPage() {
     const id = await createPage({ title: "" });
     if (id) navigate(`/page/${id}`);
@@ -155,6 +167,7 @@ export function Sidebar() {
                 setDraggingId={setDraggingId}
                 setDropTarget={setDropTarget}
                 performDrop={performDrop}
+                onBlockDrop={onBlockDrop}
               />
             ))}
           </div>
@@ -188,6 +201,7 @@ export function Sidebar() {
               setDraggingId={setDraggingId}
               setDropTarget={setDropTarget}
               performDrop={performDrop}
+              onBlockDrop={onBlockDrop}
             />
           ))
         )}
@@ -243,6 +257,7 @@ interface ItemProps {
   setDraggingId: (id: string | null) => void;
   setDropTarget: (t: { id: string; zone: Zone } | null) => void;
   performDrop: (targetId: string, zone: Zone) => void;
+  onBlockDrop: (pageId: string) => void;
 }
 
 function SidebarItem(props: ItemProps) {
@@ -254,7 +269,14 @@ function SidebarItem(props: ItemProps) {
   const showIndicator = dt?.id === page.id;
 
   function onDragOver(e: React.DragEvent) {
-    if (!props.draggingId || flat) return;
+    if (flat) return;
+    // A block dragged from the editor can be dropped onto a page (cross-page move).
+    if (dragState.type === "block") {
+      e.preventDefault();
+      props.setDropTarget({ id: page.id, zone: "inside" });
+      return;
+    }
+    if (!props.draggingId) return;
     e.preventDefault();
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const y = e.clientY - rect.top;
@@ -269,7 +291,11 @@ function SidebarItem(props: ItemProps) {
         onDragStart={(e) => { props.setDraggingId(page.id); e.dataTransfer.effectAllowed = "move"; }}
         onDragEnd={() => { props.setDraggingId(null); props.setDropTarget(null); }}
         onDragOver={onDragOver}
-        onDrop={(e) => { e.preventDefault(); if (dt) props.performDrop(page.id, dt.zone); }}
+        onDrop={(e) => {
+          e.preventDefault();
+          if (dragState.type === "block") { props.onBlockDrop(page.id); props.setDropTarget(null); return; }
+          if (dt) props.performDrop(page.id, dt.zone);
+        }}
         onClick={() => onNavigate(page.id)}
         onContextMenu={(e) => { e.preventDefault(); onMenu(page.id, e.clientX, e.clientY); }}
         className={`group relative flex items-center gap-1 pr-1 h-[28px] rounded-md cursor-pointer ${isOpen ? "bg-hover" : "hover:bg-hover"} ${showIndicator && dt?.zone === "inside" ? "ring-2 ring-accent/40" : ""}`}
