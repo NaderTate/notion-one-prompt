@@ -11,6 +11,7 @@ import {
   getSelectionOffsets,
   htmlToLeaves,
   leavesToHtml,
+  linkRangeAt,
   plainText,
   sliceLeaves,
   toggleMark,
@@ -157,7 +158,15 @@ export function EditableBlock({
     if (mod && !e.shiftKey && (e.key === "i" || e.key === "I")) { e.preventDefault(); toggleMarkCmd(el, block.id, "italic"); return; }
     if (mod && !e.shiftKey && (e.key === "u" || e.key === "U")) { e.preventDefault(); toggleMarkCmd(el, block.id, "underline"); return; }
     if (mod && !e.shiftKey && (e.key === "e" || e.key === "E")) { e.preventDefault(); toggleMarkCmd(el, block.id, "code"); return; }
-    if (mod && (e.key === "k" || e.key === "K")) { e.preventDefault(); cb.current.onCmdK(el); return; }
+    if (mod && (e.key === "k" || e.key === "K")) {
+      // Cmd/Cmd+K edits a link when text is selected or the caret is in a link;
+      // otherwise let it bubble to the global quick-find (R5 vs R11).
+      const offs = getSelectionOffsets(el);
+      const hasSel = !!offs && offs.start !== offs.end;
+      const inLink = offs ? !!linkRangeAt(htmlToLeaves(el), offs.start) : false;
+      if (hasSel || inLink) { e.preventDefault(); e.stopPropagation(); cb.current.onCmdK(el); }
+      return;
+    }
 
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
