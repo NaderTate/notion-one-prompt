@@ -66,6 +66,8 @@ export function Editor() {
 }
 
 function EditorInner({ pageId }: { pageId: string }) {
+  const navigate = useNavigate();
+  const createPage = useStore((s) => s.createPage);
   const page = useStore((s) => s.pages[pageId])!;
   const blocksRecord = useStore((s) => s.open.blocks);
   const loading = useStore((s) => s.open.loading);
@@ -294,15 +296,22 @@ function EditorInner({ pageId }: { pageId: string }) {
     });
   }
 
-  function onSlashSelect(type: BlockType) {
+  function onSlashSelect(type: BlockType | "database") {
     if (!slash) return;
     const blockId = slash.blockId;
     setSlash(null);
     const el = getBlockEl(blockId);
-    const api = makeApi(blocksRecord[blockId]);
     // Clear the "/query" text first.
     if (el) el.innerHTML = "";
     commitBlock(blockId, { content: [] });
+    if (type === "database") {
+      // Create a database as a sub-page and open it.
+      createPage({ parentId: pageId, kind: "database", title: "Untitled Database" }).then((id) => {
+        if (id) navigate(`/page/${id}`);
+      });
+      return;
+    }
+    const api = makeApi(blocksRecord[blockId]);
     if (type === "image" || type === "divider") {
       commitBlock(blockId, { type, content: [] });
       const nid = createBlockAfter(blockId, { type: "paragraph" });

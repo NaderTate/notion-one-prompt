@@ -5,6 +5,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BLOCK_TYPES } from "./blockTypes.tsx";
 import type { BlockType } from "../../lib/types.ts";
 
+const DATABASE_ITEM = {
+  type: "database" as BlockType | "database",
+  label: "Database",
+  keywords: "database table board list grid collection",
+  icon: "▦",
+  hint: "Add a database as a sub-page with Table/Board/List views.",
+};
+
 export function SlashMenu({
   rect,
   query,
@@ -13,13 +21,14 @@ export function SlashMenu({
 }: {
   rect: DOMRect;
   query: string;
-  onSelect: (type: BlockType) => void;
+  onSelect: (type: BlockType | "database") => void;
   onClose: () => void;
 }) {
   const items = useMemo(() => {
+    const all = [...BLOCK_TYPES, DATABASE_ITEM];
     const q = query.trim().toLowerCase();
-    if (!q) return BLOCK_TYPES;
-    return BLOCK_TYPES.filter((b) => b.label.toLowerCase().includes(q) || b.keywords.includes(q));
+    if (!q) return all;
+    return all.filter((b) => b.label.toLowerCase().includes(q) || b.keywords.includes(q));
   }, [query]);
 
   const [active, setActive] = useState(0);
