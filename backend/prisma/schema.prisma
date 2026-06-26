@@ -1,0 +1,189 @@
+// Prisma schema — source of truth for the data model.
+// Neon Postgres accessed via the Neon serverless driver adapter at runtime.
+// DATABASE_URL = pooled connection (runtime). DIRECT_URL = direct connection (migrations).
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  color        String   @default("#6E7CE6")
+  createdAt    DateTime @default(now())
+
+  ownedWorkspaces Workspace[]   @relation("WorkspaceOwner")
+  memberships     Membership[]
+  favorites       Favorite[]
+  invitesSent     Invitation[]  @relation("InvitedBy")
+  versions        PageVersion[]
+}
+
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  ownerId   String
+  createdAt DateTime @default(now())
+
+  owner       User         @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  memberships Membership[]
+  pages       Page[]
+  invitations Invitation[]
+}
+
+model Membership {
+  id          String   @id @default(cuid())
+  userId      String
+  workspaceId String
+  createdAt   DateTime @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+  @@index([workspaceId])
+}
+
+model Invitation {
+  id          String    @id @default(cuid())
+  workspaceId String
+  email       String
+  token       String    @unique
+  invitedById String
+  acceptedAt  DateTime?
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  invitedBy User      @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([email])
+}
+
+// A page is the universal unit: a normal doc, a database, or a database row.
+// kind: "doc" | "database" | "row"
+model Page {
+  id          String    @id @default(cuid())
+  workspaceId String
+  parentId    String? // tree parent; for a row this is the database page
+  title       String    @default("")
+  icon        String? // emoji
+  cover       String? // image URL
+  kind        String    @default("doc")
+  position    Float     @default(0)
+  publicId    String?   @unique // unguessable id for public share; null = private
+  publishedAt DateTime?
+  trashedAt   DateTime?
+  trashedParentId String? // remembers parent at trash time for restore
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace  Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  parent     Page?         @relation("PageTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children   Page[]        @relation("PageTree")
+  blocks     Block[]
+  properties DbProperty[]  @relation("DatabaseProperties")
+  views      DbView[]      @relation("DatabaseViews")
+  rowValues  RowValue[]    @relation("RowValues")
+  favorites  Favorite[]
+  versions   PageVersion[]
+
+  @@index([workspaceId])
+  @@index([parentId])
+}
+
+model Block {
+  id        String   @id @default(cuid())
+  pageId    String
+  parentId  String? // parent block (toggle children / indented list items)
+  type      String   @default("paragraph")
+  content   Json     @default("[]") // RichText leaf[]
+  props     Json     @default("{}") // { checked, language, url, emoji, color, collapsed, listStart, width }
+  position  Float    @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  page     Page    @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  parent   Block?  @relation("BlockTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children Block[] @relation("BlockTree")
+
+  @@index([pageId])
+  @@index([parentId])
+}
+
+model DbProperty {
+  id       String  @id @default(cuid())
+  pageId   String // the database page this property belongs to
+  name     String
+  type     String // text | number | select | multi_select | date | checkbox | person
+  options  Json    @default("[]") // [{ id, name, color }] for (multi_)select
+  position Float   @default(0)
+
+  database Page       @relation("DatabaseProperties", fields: [pageId], references: [id], onDelete: Cascade)
+  values   RowValue[]
+
+  @@index([pageId])
+}
+
+model DbView {
+  id                String  @id @default(cuid())
+  pageId            String // the database page
+  name              String
+  type              String // table | board | list
+  groupByPropertyId String?
+  position          Float   @default(0)
+
+  database Page @relation("DatabaseViews", fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([pageId])
+}
+
+model RowValue {
+  id         String @id @default(cuid())
+  rowPageId  String // the row (a Page with kind = "row")
+  propertyId String
+  value      Json   @default("null")
+
+  row      Page       @relation("RowValues", fields: [rowPageId], references: [id], onDelete: Cascade)
+  property DbProperty @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([rowPageId, propertyId])
+  @@index([rowPageId])
+  @@index([propertyId])
+}
+
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  pageId    String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, pageId])
+  @@index([userId])
+}
+
+model PageVersion {
+  id        String   @id @default(cuid())
+  pageId    String
+  snapshot  Json // { title, icon, cover, blocks: [...] }
+  authorId  String
+  createdAt DateTime @default(now())
+
+  page   Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([pageId])
+}
