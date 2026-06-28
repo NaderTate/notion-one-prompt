@@ -9,13 +9,36 @@ import { renderPageHtml } from "../services/render.ts";
 export const pdfRouter = Router();
 
 let browserPromise: Promise<Browser> | null = null;
-function getBrowser(): Promise<Browser> {
-  if (!browserPromise) {
-    browserPromise = puppeteer.launch({
-      headless: true,
-      args: ["--no-sandbox", "--disable-setuid-sandbox"],
+
+function launchBrowser(): Promise<Browser> {
+  const p = puppeteer
+    .launch({ headless: true, args: ["--no-sandbox", "--disable-setuid-sandbox"] })
+    .then((browser) => {
+      // If the browser dies (crash, OOM, or host sleep/resume) the cached handle
+      // becomes a dead connection. Drop the cache so the next export relaunches
+      // instead of reusing it and failing with "Protocol error: Connection closed".
+      browser.on("disconnected", () => {
+        if (browserPromise === p) browserPromise = null;
+      });
+      return browser;
     });
+  // A failed launch must not be cached forever either.
+  p.catch(() => {
+    if (browserPromise === p) browserPromise = null;
+  });
+  return p;
+}
+
+async function getBrowser(): Promise<Browser> {
+  if (browserPromise) {
+    try {
+      const existing = await browserPromise;
+      if (existing.connected) return existing;
+    } catch {
+      // previous launch rejected — fall through and relaunch
+    }
   }
+  browserPromise = launchBrowser();
   return browserPromise;
 }
 
