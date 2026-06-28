@@ -11,7 +11,6 @@ import { getSelectionOffsets, htmlToLeaves, linkRangeAt } from "../../lib/richte
 import { Popover } from "../ui/Popover.tsx";
 import { Plus, GripVertical, Trash, Copy, ImageIcon } from "../ui/icons.tsx";
 import { BLOCK_TYPES } from "./blockTypes.tsx";
-import { setDrag, clearDrag } from "../../lib/dragState.ts";
 
 export interface BlockApi {
   enter: (tail: RichText) => void;
@@ -35,8 +34,14 @@ interface SlashControl {
 
 interface DragControl {
   indicator: "before" | "after" | null;
+  insideActive: boolean;
+  dragActive: boolean;
+  onDragStart: (e: React.DragEvent) => void;
+  onDragEnd: (e: React.DragEvent) => void;
   onDragOver: (e: React.DragEvent) => void;
   onDrop: (e: React.DragEvent) => void;
+  onInsideOver: (e: React.DragEvent) => void;
+  onInsideDrop: (e: React.DragEvent) => void;
 }
 
 const PLACEHOLDERS: Partial<Record<BlockType, string>> = {
@@ -180,8 +185,8 @@ export function BlockView({
         <button
           className="w-5 h-6 grid place-items-center text-faint hover:bg-hover rounded cursor-grab active:cursor-grabbing"
           draggable
-          onDragStart={(e) => { setDrag("block", block.id); e.dataTransfer.effectAllowed = "move"; }}
-          onDragEnd={clearDrag}
+          onDragStart={drag.onDragStart}
+          onDragEnd={drag.onDragEnd}
           onClick={(e) => setMenu({ x: e.clientX, y: e.clientY })}
           title="Drag to move · click for options"
         >
@@ -192,6 +197,16 @@ export function BlockView({
       <div className="flex-1 min-w-0 py-px">
         {content()}
         {block.type === "toggle" && !block.props.collapsed && childrenEl && <div className="ml-6">{childrenEl}</div>}
+        {block.type === "toggle" && !block.props.collapsed && !childrenEl && drag.dragActive && (
+          <div
+            className={`ml-6 relative flex items-center h-7 rounded text-faint text-sm select-none ${drag.insideActive ? "bg-hover" : ""}`}
+            onDragOver={drag.onInsideOver}
+            onDrop={drag.onInsideDrop}
+          >
+            <span className="pl-1 pointer-events-none">Drop here to nest</span>
+            {drag.insideActive && <div className="drop-indicator absolute bottom-0 left-1 right-2" />}
+          </div>
+        )}
         {block.type !== "toggle" && childrenEl && <div className="ml-6">{childrenEl}</div>}
       </div>
 

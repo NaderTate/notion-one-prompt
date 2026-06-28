@@ -25,7 +25,12 @@ multi-user editing over WebSockets.
 
 ## Environment
 
-A `.env` file at the repo root provides (already present in this repo):
+Copy [`.env.example`](.env.example) to `.env` at the repo root and fill in your own
+values (the real `.env` is gitignored and never committed):
+
+```bash
+cp .env.example .env
+```
 
 - `DATABASE_URL` — Neon Postgres **pooled** connection (used at runtime via the adapter).
 - `DIRECT_URL` — Neon **direct** connection (used by `prisma db push` for schema changes).
@@ -41,6 +46,9 @@ or from `backend/`). Secrets are never printed or committed (`.env` is gitignore
 From the repo root:
 
 ```bash
+# 0. Configure environment (fill in real values in .env)
+cp .env.example .env
+
 # 1. Install dependencies
 cd backend && bun install
 cd ../frontend && bun install

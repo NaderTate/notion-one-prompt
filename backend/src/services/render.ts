@@ -176,13 +176,12 @@ const PRINT_CSS = `
   figure { margin: 12px 0; }
   figure img { max-width: 100%; border-radius: 6px; }
   figcaption { color: #9b9a97; font-size: 13px; margin-top: 4px; }
-  .subpage { margin-top: 40px; padding-top: 24px; border-top: 1px solid #e9e9e7; page-break-before: always; }
   table.db { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; }
   table.db th, table.db td { border: 1px solid #e9e9e7; padding: 6px 10px; text-align: left; }
   table.db th { background: #f7f6f3; font-weight: 500; }
 `;
 
-async function renderPageBody(pageId: string, isRoot: boolean): Promise<string> {
+async function renderPageBody(pageId: string): Promise<string> {
   const page = await prisma.page.findUnique({ where: { id: pageId } });
   if (!page || page.trashedAt) return "";
 
@@ -191,7 +190,7 @@ async function renderPageBody(pageId: string, isRoot: boolean): Promise<string> 
     orderBy: { position: "asc" },
   });
 
-  let html = isRoot ? "" : '<div class="subpage">';
+  let html = "";
   if (page.cover) html += `<img class="cover" src="${escapeHtml(page.cover)}"/>`;
   if (page.icon) html += `<div class="page-icon">${escapeHtml(page.icon)}</div>`;
   html += `<h1 class="title">${escapeHtml(page.title || "Untitled")}</h1>`;
@@ -222,18 +221,8 @@ async function renderPageBody(pageId: string, isRoot: boolean): Promise<string> 
       html += "</tr>";
     }
     html += "</tbody></table>";
-  } else {
-    // Append non-row sub-pages (each starts a new page in the PDF).
-    const children = await prisma.page.findMany({
-      where: { parentId: page.id, kind: { not: "row" }, trashedAt: null },
-      orderBy: { position: "asc" },
-    });
-    for (const child of children) {
-      html += await renderPageBody(child.id, false);
-    }
   }
 
-  if (!isRoot) html += "</div>";
   return html;
 }
 
@@ -253,6 +242,6 @@ function formatValue(value: unknown, type: string, options: { id: string; name: 
 export async function renderPageHtml(pageId: string): Promise<string | null> {
   const page = await prisma.page.findUnique({ where: { id: pageId } });
   if (!page) return null;
-  const body = await renderPageBody(pageId, true);
+  const body = await renderPageBody(pageId);
   return `<!DOCTYPE html><html><head><meta charset="utf-8"/><style>${PRINT_CSS}</style></head><body>${body}</body></html>`;
 }

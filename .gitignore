@@ -36,3 +36,6 @@ bun.lockb
 
 # Uploaded images (runtime artifacts)
 backend/uploads/
+
+# Unrelated local tooling (not part of this app)
+prompt-enhancer/

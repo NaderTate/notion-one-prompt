@@ -10,7 +10,7 @@ import { useUI } from "../../store/ui.ts";
 import { useDocumentTitle } from "../../lib/useTitle.ts";
 import { getBlockEl, focusBlock } from "../../lib/focusRegistry.ts";
 import { leavesToHtml, plainText } from "../../lib/richtext.ts";
-import { dragState, clearDrag } from "../../lib/dragState.ts";
+import { dragState, setDrag, clearDrag } from "../../lib/dragState.ts";
 import { newId } from "../../lib/id.ts";
 import { PageTitle } from "./PageTitle.tsx";
 import { BlockView, type BlockApi } from "./BlockView.tsx";
@@ -88,6 +88,9 @@ function EditorInner({ pageId }: { pageId: string }) {
   const [iconPicker, setIconPicker] = useState<{ x: number; y: number } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [blockDrop, setBlockDrop] = useState<{ id: string; zone: "before" | "after" } | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const [insideDrop, setInsideDrop] = useState<string | null>(null);
+  const springRef = useRef<{ id: string | null; timer: number | null }>({ id: null, timer: null });
 
   const isFav = favorites.includes(pageId);
   const blocks = useMemo(() => Object.values(blocksRecord), [blocksRecord]);
@@ -238,25 +241,86 @@ function EditorInner({ pageId }: { pageId: string }) {
   }
 
   // --- block drag ----------------------------------------------------------
+  // True when `nodeId` lives anywhere under `ancestorId` — used to forbid
+  // dropping a block into its own subtree (which would orphan a cycle).
+  function isDescendantOf(nodeId: string, ancestorId: string): boolean {
+    let cur: BlockDTO | undefined = blocksRecord[nodeId];
+    while (cur && cur.parentId) {
+      if (cur.parentId === ancestorId) return true;
+      cur = blocksRecord[cur.parentId];
+    }
+    return false;
+  }
+
+  // Spring-load: pausing a drag over a collapsed toggle opens it after a beat
+  // so the dragged block can be dropped inside.
+  function clearSpring() {
+    if (springRef.current.timer != null) clearTimeout(springRef.current.timer);
+    springRef.current = { id: null, timer: null };
+  }
+  function scheduleSpring(id: string) {
+    if (springRef.current.id === id) return; // already counting down for this toggle
+    clearSpring();
+    springRef.current.id = id;
+    springRef.current.timer = window.setTimeout(() => {
+      const b = useStore.getState().open.blocks[id];
+      if (b && b.type === "toggle" && b.props.collapsed) {
+        commitBlock(id, { props: { ...b.props, collapsed: false } });
+      }
+      springRef.current = { id: null, timer: null };
+    }, 500);
+  }
+  useEffect(() => clearSpring, []); // cancel any pending timer on unmount
+
+  function endDrag() {
+    setBlockDrop(null);
+    setInsideDrop(null);
+    setDragActive(false);
+    clearSpring();
+    clearDrag();
+  }
+
+  function nestInto(targetId: string, dragId: string) {
+    const kids = siblingsOf(targetId);
+    const position = kids.length ? Math.min(...kids.map((k) => k.position)) - 1 : 1;
+    moveBlock(dragId, { parentId: targetId, position });
+  }
+
   function blockDragControl(target: BlockDTO) {
     return {
       indicator: (blockDrop?.id === target.id ? blockDrop.zone : null) as "before" | "after" | null,
+      insideActive: insideDrop === target.id,
+      dragActive,
+      onDragStart: (e: React.DragEvent) => {
+        // Do NOT call setState here: a re-render during `dragstart` makes Chrome
+        // abort the native drag. `dragActive` is flipped on the first dragover.
+        setDrag("block", target.id);
+        e.dataTransfer.effectAllowed = "move";
+      },
+      onDragEnd: endDrag,
       onDragOver: (e: React.DragEvent) => {
-        if (dragState.type !== "block" || dragState.id === target.id) return;
+        if (dragState.type !== "block") return;
+        if (!dragActive) setDragActive(true);
+        if (dragState.id === target.id) return;
         e.preventDefault();
+        e.stopPropagation(); // nested rows must not also fire the ancestor's handler
+        if (target.type === "toggle" && target.props.collapsed) scheduleSpring(target.id);
+        else clearSpring();
         const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
         const zone = e.clientY - rect.top < rect.height / 2 ? "before" : "after";
         setBlockDrop({ id: target.id, zone });
+        setInsideDrop(null);
       },
       onDrop: (e: React.DragEvent) => {
         e.preventDefault();
+        e.stopPropagation();
         // Capture drag info BEFORE clearing it.
         const dragId = dragState.id;
         const dragType = dragState.type;
         const zone = blockDrop?.zone ?? "after";
-        setBlockDrop(null);
-        clearDrag();
+        endDrag();
         if (dragType !== "block" || !dragId || dragId === target.id) return;
+        if (isDescendantOf(target.id, dragId)) return;
         const sibs = siblingsOf(target.parentId).filter((b) => b.id !== dragId);
         const idx = sibs.findIndex((b) => b.id === target.id);
         let position: number;
@@ -268,6 +332,27 @@ function EditorInner({ pageId }: { pageId: string }) {
           position = next ? (target.position + next.position) / 2 : target.position + 1;
         }
         moveBlock(dragId, { parentId: target.parentId, position });
+      },
+      // Empty-toggle drop zone: nests the dragged block as the toggle's child.
+      onInsideOver: (e: React.DragEvent) => {
+        const dragId = dragState.id;
+        if (dragState.type !== "block" || !dragId || dragId === target.id) return;
+        if (isDescendantOf(target.id, dragId)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        clearSpring();
+        setInsideDrop(target.id);
+        setBlockDrop(null);
+      },
+      onInsideDrop: (e: React.DragEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const dragId = dragState.id;
+        const dragType = dragState.type;
+        endDrag();
+        if (dragType !== "block" || !dragId || dragId === target.id) return;
+        if (isDescendantOf(target.id, dragId)) return;
+        nestInto(target.id, dragId);
       },
     };
   }
