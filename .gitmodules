@@ -1,0 +1,3 @@
+[submodule "prompt-enhancer"]
+	path = prompt-enhancer
+	url = https://github.com/NaderTate/prompt-enhancer-skill.git
